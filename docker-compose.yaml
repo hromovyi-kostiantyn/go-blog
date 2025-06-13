@@ -1,0 +1,82 @@
+services:
+  # Go Backend
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend/Dockerfile
+      target: development
+    container_name: '${APP_NAME:-go_blog}_backend'
+    ports:
+      - '${BACKEND_PORT:-8080}:8080'
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=${DB_USERNAME}
+      - DB_PASSWORD=${DB_PASSWORD}
+      - DB_NAME=${DB_DATABASE}
+      - JWT_SECRET=${JWT_SECRET}
+      - GIN_MODE=${GIN_MODE:-debug}
+      - PORT=8080
+    volumes:
+      - '.:/app'
+      - '/app/tmp'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - go_blog
+    restart: unless-stopped
+
+  # Vue.js Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: ../docker/frontend/Dockerfile
+      target: development
+    container_name: '${APP_NAME:-go_blog}_frontend'
+    ports:
+      - '${FRONTEND_PORT:-5173}:5173'
+    environment:
+      - VITE_API_BASE_URL=http://localhost:${BACKEND_PORT:-8080}/api/v1
+      - NODE_ENV=development
+    volumes:
+      - './frontend:/app'
+      - 'frontend_node_modules:/app/node_modules'
+    networks:
+      - go_blog
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+
+  # PostgreSQL Database
+  postgres:
+    image: 'postgres:${POSTGRES_VERSION:-15}-alpine'
+    container_name: '${APP_NAME:-go_blog}_postgres'
+    ports:
+      - '${FORWARD_DB_PORT:-5432}:5432'
+    environment:
+      POSTGRES_DB: '${DB_DATABASE}'
+      POSTGRES_USER: '${DB_USERNAME}'
+      POSTGRES_PASSWORD: '${DB_PASSWORD}'
+      POSTGRES_ROOT_PASSWORD: '${DB_PASSWORD}'
+    volumes:
+      - 'go_blog_postgres:/var/lib/postgresql/data'
+    networks:
+      - go_blog
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+
+networks:
+  go_blog:
+    driver: bridge
+
+volumes:
+  go_blog_postgres:
+    driver: local
+  frontend_node_modules:
+    driver: local
